@@ -103,25 +103,28 @@ class _BibleViewListState extends State<BibleViewList> {
   Widget build(BuildContext context) {
     return BlocConsumer<BiblePaneBloc, BiblePaneState>(
       listenWhen: (prev, curr) =>
-          (prev.reference != curr.reference && curr.reference != null),
+          (prev.selectedRef != curr.selectedRef && curr.selectedRef != null),
       listener: (context, state) {
-        final ref = state.reference;
+        final ref = state.selectedRef;
         if (ref == null) return;
         _pendingScrollRef = ref.copyWith(verseEnd: () => null);
         _scheduleScrollAfterBuild(items: state.content.refs.toList());
       },
       buildWhen: (prev, curr) =>
-          prev.reference != curr.reference || prev.content != curr.content,
+          prev.selectedRef != curr.selectedRef || prev.content != curr.content,
       builder: (context, state) {
         final content = state.content;
         final contentRefs = content.refs;
 
+        final selectedRef = state.selectedRef;
+        final startIndex = selectedRef == null
+            ? 0
+            : contentRefs.indexWhere((r) => selectedRef.contains(r));
+
         return ScrollablePositionedList.separated(
           itemScrollController: _itemScrollController,
           itemPositionsListener: _itemPositionsListener,
-          initialScrollIndex: state.reference == null
-              ? 0
-              : contentRefs.toList().indexOf(state.reference!),
+          initialScrollIndex: startIndex < 0 ? 0 : startIndex,
           itemCount: contentRefs.length,
           padding: EdgeInsets.only(
             top: 16,
@@ -131,13 +134,18 @@ class _BibleViewListState extends State<BibleViewList> {
           ),
           separatorBuilder: (ctx, _) => const VerseDivider(),
           itemBuilder: (_, i) {
-            final ref = contentRefs.elementAt(i);
+            final ref = contentRefs[i];
             final verses = state.parallelOrder
                 .map((id) => content.dataFor(id)?.verses?[ref])
                 .toList();
-            final isHighlighted = state.reference == null
-                ? false
-                : state.reference!.contains(ref);
+            // since we already know the startIndex, instead of calling
+            // `selectedRef.contains(ref)`, we can start highlighting
+            // form `startIndex` to `selectedRef.endVerse`.
+            final isHighlighted = selectedRef != null &&
+                ref.verseStart != null &&
+                ref.verseStart! > startIndex &&
+                ref.verseStart! <=
+                    (selectedRef.verseEnd ?? selectedRef.verseStart!);
 
             return _ParallelView(
               ref: ref,

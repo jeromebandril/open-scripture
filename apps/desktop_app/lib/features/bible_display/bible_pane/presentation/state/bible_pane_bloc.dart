@@ -122,8 +122,8 @@ class BiblePaneBloc extends Bloc<BiblePaneEvent, BiblePaneState> {
       // fetch and restore content with updated translations
       if (state.isNotSameBookChapter) {
         add(BiblePaneDisplayVerses(contentRefs));
-      } else if (state.reference != null) {
-        add(BiblePaneDisplayChapter(ref: state.reference!));
+      } else if (state.selectedRef != null) {
+        add(BiblePaneDisplayChapter(ref: state.selectedRef!));
       }
     } else {
       emit(state.copyWith(

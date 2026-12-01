@@ -114,7 +114,7 @@ class _BibleViewProseState extends State<BibleViewProse> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final bloc = context.read<BiblePaneBloc>();
-      final initialRef = bloc.state.reference;
+      final initialRef = bloc.state.selectedRef;
       if (initialRef == null) return;
       _scheduleScrollToRef(initialRef.copyWith(verseEnd: () => null));
     });
@@ -139,17 +139,17 @@ class _BibleViewProseState extends State<BibleViewProse> {
 
     return BlocConsumer<BiblePaneBloc, BiblePaneState>(
       listenWhen: (prev, curr) =>
-          (prev.reference != curr.reference && curr.reference != null),
+          (prev.selectedRef != curr.selectedRef && curr.selectedRef != null),
       listener: (context, state) {
-        final ref = state.reference;
+        final ref = state.selectedRef;
         if (ref == null) return;
         _scheduleScrollToRef(ref.copyWith(verseEnd: () => null));
       },
       buildWhen: (prev, curr) =>
-          prev.reference != curr.reference || prev.content != curr.content,
+          prev.selectedRef != curr.selectedRef || prev.content != curr.content,
       builder: (context, state) {
         final parallelOrder = state.parallelOrder.toList();
-        final ref = state.reference;
+        final ref = state.selectedRef;
 
         return Column(
           children: [
@@ -229,7 +229,7 @@ class _BibleViewProseState extends State<BibleViewProse> {
       final verse = state.content.dataFor(translationId)?.verses?[ref];
       if (verse == null) continue;
 
-      final isHighlighted = state.reference?.contains(ref) ?? false;
+      final isHighlighted = state.selectedRef?.contains(ref) ?? false;
       final verseBaseStyle = isHighlighted
           ? baseStyle.copyWith(backgroundColor: highlight)
           : baseStyle;

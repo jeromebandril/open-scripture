@@ -27,9 +27,9 @@ class BibleViewPresentation extends StatelessWidget {
 
     return BlocBuilder<BiblePaneBloc, BiblePaneState>(
       buildWhen: (prev, curr) =>
-          prev.reference != curr.reference || prev.content != curr.content,
+          prev.selectedRef != curr.selectedRef || prev.content != curr.content,
       builder: (context, state) {
-        final ref = state.reference;
+        final ref = state.selectedRef;
         if (ref == null) return const SizedBox.shrink();
 
         final rangeToDisplay = state.content.getRefsInRange(ref);

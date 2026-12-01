@@ -34,7 +34,7 @@ class BibleRef extends Equatable implements Comparable<BibleRef> {
       book: book ?? this.book,
       chapter: chapter ?? this.chapter,
       verseStart: verseStart != null ? verseStart() : this.verseStart,
-      verseEnd: verseEnd != null ? verseEnd() : this.verseStart,
+      verseEnd: verseEnd != null ? verseEnd() : this.verseEnd,
     );
   }
 

@@ -81,7 +81,7 @@ class AppCommandDispatcher {
 
   T? _withActiveRef<T>(T Function(BiblePaneBloc bloc, BibleRef ref) fn) {
     final bloc = paneManagerCubit().activePane().bloc;
-    final ref = bloc.state.reference;
+    final ref = bloc.state.selectedRef;
     if (ref == null) return null;
     return fn(bloc, ref);
   }
@@ -167,7 +167,7 @@ class AppCommandDispatcher {
     final bloc = paneManagerCubit().activePane().bloc;
     if (!bloc.state.isNotSameBookChapter) return;
 
-    final ref = bloc.state.reference;
+    final ref = bloc.state.selectedRef;
     if (ref == null) return;
 
     bloc.add(BiblePaneDisplayChapter(ref: ref));

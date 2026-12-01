@@ -12,7 +12,7 @@ class BiblePaneState extends Equatable {
     required this.paneId,
     required this.status,
     required this.isSelectorOpen,
-    required this.reference,
+    required this.selectedRef,
     required this.content,
     required this.parallelOrder,
     required this.isNotSameBookChapter,
@@ -41,7 +41,7 @@ class BiblePaneState extends Equatable {
       paneId: paneId,
       status: status,
       isSelectorOpen: isSelectorOpen,
-      reference: reference,
+      selectedRef: reference,
       content: content,
       parallelOrder: parallelOrder,
       isNotSameBookChapter: isNotSameBookChapter,
@@ -56,7 +56,7 @@ class BiblePaneState extends Equatable {
   final int paneId;
   final BiblePaneStatus status;
   final bool isSelectorOpen;
-  final BibleRef? reference;
+  final BibleRef? selectedRef;
   final ParallelBibleConfig content;
   final List<BibleId> parallelOrder;
   final bool isNotSameBookChapter;
@@ -86,7 +86,7 @@ class BiblePaneState extends Equatable {
       paneId: paneId != null ? paneId() : this.paneId,
       status: status != null ? status() : this.status,
       isSelectorOpen: isSelectorOpen ?? this.isSelectorOpen,
-      reference: reference != null ? reference() : this.reference,
+      reference: reference != null ? reference() : this.selectedRef,
       content: content != null ? content() : this.content,
       parallelOrder:
           parallelOrder != null ? parallelOrder() : this.parallelOrder,
@@ -106,7 +106,7 @@ class BiblePaneState extends Equatable {
         paneId,
         status,
         isSelectorOpen,
-        reference,
+        selectedRef,
         content,
         parallelOrder,
         isNotSameBookChapter,
