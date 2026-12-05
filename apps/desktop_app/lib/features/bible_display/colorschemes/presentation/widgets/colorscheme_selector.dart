@@ -61,10 +61,11 @@ class BibleViewColorschemeSelector extends StatelessWidget {
 /// [selectedName] is `settings.colorschemeName`. If it matches nothing, the
 /// default colorscheme is highlighted, because that is what is actually in use.
 class _ColorschemeSelector extends StatelessWidget {
-  static const double kMinCellWidth = 128;
+  static const double kMinCellWidth = 100;
   static const double kCellHeight = 48;
-  static const double kSpacing = AppSpacing.md;
-  static const double kSectionSpacing = AppSpacing.xl2;
+  static const double kSpacing = AppSpacing.sm;
+  static const double kSectionSpacing = AppSpacing.xl;
+  static const int maxCellPerRow = 5;
 
   final List<BibleViewColorscheme> colorschemes;
   final String selectedName;
@@ -119,8 +120,9 @@ class _ColorschemeSelector extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cellPerRow =
-            (constraints.maxWidth / kMinCellWidth).floor().clamp(1, 4);
+        final cellPerRow = (constraints.maxWidth / kMinCellWidth)
+            .floor()
+            .clamp(1, maxCellPerRow);
 
         final cellWidth =
             (constraints.maxWidth - kSpacing * (cellPerRow - 1)) / cellPerRow;

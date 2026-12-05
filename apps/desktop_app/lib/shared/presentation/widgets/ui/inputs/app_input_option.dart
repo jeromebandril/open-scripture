@@ -34,7 +34,9 @@ class AppInputOption<T> extends StatefulWidget {
   /// Single-selection dropdown.
   const AppInputOption({
     super.key,
-    required this.items,
+    this.items = const [],
+    this.itemsLoader,
+    this.knownItems = const [],
     this.value,
     this.hint,
     this.onChanged,
@@ -43,6 +45,10 @@ class AppInputOption<T> extends StatefulWidget {
     this.leading,
     this.validator,
     this.invalidSelectionMessage = "That selection isn't allowed.",
+    this.menuWidth,
+    this.searchable = false,
+    this.searchHint = 'Filter',
+    this.filter,
   })  : multiple = false,
         values = const [],
         onValuesChanged = null,
@@ -56,7 +62,9 @@ class AppInputOption<T> extends StatefulWidget {
   /// [closeOnSelect] to `true` to close it after every tap instead.
   const AppInputOption.multiple({
     super.key,
-    required this.items,
+    this.items = const [],
+    this.itemsLoader,
+    this.knownItems = const [],
     this.values = const [],
     this.hint,
     this.onValuesChanged,
@@ -68,6 +76,10 @@ class AppInputOption<T> extends StatefulWidget {
     this.closeOnSelect = false,
     this.valuesValidator,
     this.invalidSelectionMessage = "That selection isn't allowed.",
+    this.menuWidth,
+    this.searchable = false,
+    this.searchHint = 'Filter',
+    this.filter,
   })  : multiple = true,
         value = null,
         onChanged = null,
@@ -115,6 +127,25 @@ class AppInputOption<T> extends StatefulWidget {
   /// with no visible message.
   final String? invalidSelectionMessage;
 
+  /// Override default menu width, which is same as the trigger button
+  final double? menuWidth;
+
+  /// Loads the items lazily, the first time the menu opens.
+  /// When set, [items] is ignored. The result is cached for the
+  /// lifetime of the widget's State; a failed load retries on next open.
+  final Future<List<AppDropdownItem<T>>> Function()? itemsLoader;
+
+  /// Items already known (usually the current selection), used to render
+  /// the trigger label before [itemsLoader] has run.
+  final List<AppDropdownItem<T>> knownItems;
+
+  /// Shows a search field at the top of the menu.
+  final bool searchable;
+  final String searchHint;
+
+  /// Custom matcher. Defaults to a case-insensitive "label contains query".
+  final bool Function(String query, AppDropdownItem<T> item)? filter;
+
   @override
   State<AppInputOption<T>> createState() => _AppInputOptionState<T>();
 }
@@ -125,24 +156,33 @@ class _AppInputOptionState<T> extends State<AppInputOption<T>> {
 
   final FocusNode _triggerFocusNode = FocusNode();
 
+  final _asyncItems = ValueNotifier<AsyncSnapshot<List<AppDropdownItem<T>>>>(
+    AsyncSnapshot<List<AppDropdownItem<T>>>.nothing(),
+  );
+
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _menuVisible.addListener(_clearErrorOnClose);
+    _menuVisible.addListener(_onMenuVisibilityChanged);
   }
 
   @override
   void dispose() {
     _triggerFocusNode.dispose();
-    _menuVisible.removeListener(_clearErrorOnClose);
+    _menuVisible.removeListener(_onMenuVisibilityChanged);
     _menuVisible.dispose();
+    _asyncItems.dispose();
     super.dispose();
   }
 
-  void _clearErrorOnClose() {
-    if (!_menuVisible.value) _clearError();
+  void _onMenuVisibilityChanged() {
+    if (_menuVisible.value) {
+      _loadItems();
+    } else {
+      _clearError();
+    }
   }
 
   void _rejectSelection() {
@@ -154,10 +194,16 @@ class _AppInputOptionState<T> extends State<AppInputOption<T>> {
     if (_error != null) setState(() => _error = null);
   }
 
-  AppDropdownItem<T>? get _selectedItem =>
-      widget.items.where((i) => i.value == widget.value).firstOrNull;
+  /// Items used to resolve labels for the trigger.
+  List<AppDropdownItem<T>> get _lookupItems {
+    if (widget.itemsLoader == null) return widget.items;
+    return _asyncItems.value.data ?? widget.knownItems;
+  }
 
-  List<AppDropdownItem<T>> get _selectedItems => widget.items
+  AppDropdownItem<T>? get _selectedItem =>
+      _lookupItems.where((i) => i.value == widget.value).firstOrNull;
+
+  List<AppDropdownItem<T>> get _selectedItems => _lookupItems
       .where((i) => i.value != null && widget.values.contains(i.value))
       .toList();
 
@@ -215,6 +261,48 @@ class _AppInputOptionState<T> extends State<AppInputOption<T>> {
     return '${selected.length} selected';
   }
 
+  Future<void> _loadItems() async {
+    final loader = widget.itemsLoader;
+    if (loader == null) return;
+
+    final current = _asyncItems.value;
+    // Already loading or already loaded -> nothing to do.
+    // (An error state falls through, so reopening/Retry tries again.)
+    if (current.connectionState == ConnectionState.waiting || current.hasData) {
+      return;
+    }
+
+    _asyncItems.value = AsyncSnapshot<List<AppDropdownItem<T>>>.waiting();
+    try {
+      final items = await loader();
+      if (!mounted) return;
+      _asyncItems.value = AsyncSnapshot.withData(ConnectionState.done, items);
+    } catch (e, st) {
+      if (!mounted) return;
+      _asyncItems.value = AsyncSnapshot.withError(ConnectionState.done, e, st);
+    }
+  }
+
+  Widget _buildMenuContent() {
+    Widget menu(List<AppDropdownItem<T>> items) => _DropdownMenu<T>(
+          items: items,
+          multiple: widget.multiple,
+          selected: widget.value,
+          selectedValues: widget.multiple ? widget.values.toSet() : const {},
+          onSelect: _handleSelect,
+          searchable: widget.searchable,
+          searchHint: widget.searchHint,
+          filter: widget.filter,
+        );
+
+    if (widget.itemsLoader == null) return menu(widget.items);
+
+    final snapshot = _asyncItems.value;
+    if (snapshot.hasError) return _MenuError(onRetry: _loadItems);
+    if (!snapshot.hasData) return const _MenuLoading();
+    return menu(snapshot.requireData);
+  }
+
   void _closeMenu() {
     _menuVisible.value = false;
 
@@ -227,9 +315,10 @@ class _AppInputOptionState<T> extends State<AppInputOption<T>> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: _menuVisible,
-      builder: (context, isOpen, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([_menuVisible, _asyncItems]),
+      builder: (context, _) {
+        final isOpen = _menuVisible.value;
         final selected = widget.multiple
             ? _selectedItems
             : (_selectedItem != null
@@ -239,7 +328,7 @@ class _AppInputOptionState<T> extends State<AppInputOption<T>> {
         return DropdownMenuAnchor(
           menuColor: Theme.of(context).inputDecorationTheme.fillColor,
           menuVisible: _menuVisible,
-          menuWidth: _triggerWidth,
+          menuWidth: widget.menuWidth ?? _triggerWidth,
           menuHeight: widget.maxMenuHeight,
           trigger: _DropdownTrigger(
             key: _triggerKey,
@@ -257,13 +346,7 @@ class _AppInputOptionState<T> extends State<AppInputOption<T>> {
                     : _menuVisible.value = true
                 : null,
           ),
-          menuContent: _DropdownMenu<T>(
-            items: widget.items,
-            multiple: widget.multiple,
-            selected: widget.value,
-            selectedValues: widget.multiple ? widget.values.toSet() : const {},
-            onSelect: _handleSelect,
-          ),
+          menuContent: _buildMenuContent(),
         );
       },
     );
@@ -383,6 +466,9 @@ class _DropdownMenu<T> extends StatefulWidget {
     this.selected,
     this.selectedValues = const {},
     required this.onSelect,
+    this.searchable = false,
+    this.searchHint = 'Search',
+    this.filter,
   });
 
   final List<AppDropdownItem<T>> items;
@@ -390,6 +476,9 @@ class _DropdownMenu<T> extends StatefulWidget {
   final T? selected;
   final Set<T> selectedValues;
   final ValueChanged<AppDropdownItem<T>> onSelect;
+  final bool searchable;
+  final String searchHint;
+  final bool Function(String query, AppDropdownItem<T> item)? filter;
 
   @override
   State<_DropdownMenu<T>> createState() => _DropdownMenuState<T>();
@@ -397,67 +486,145 @@ class _DropdownMenu<T> extends StatefulWidget {
 
 class _DropdownMenuState<T> extends State<_DropdownMenu<T>> {
   final FocusScopeNode _focusScopeNode = FocusScopeNode();
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.searchable) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocusNode.requestFocus();
+      });
+    }
+  }
 
   @override
   void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     _focusScopeNode.dispose();
     super.dispose();
   }
 
+  bool _matches(AppDropdownItem<T> item, String query) {
+    final custom = widget.filter;
+    if (custom != null) return custom(query, item);
+    return item.label.toLowerCase().contains(query.toLowerCase());
+  }
+
+  /// Filtered items. A header is kept only if at least one item
+  /// under it matches.
+  List<AppDropdownItem<T>> get _visibleItems {
+    final query = _query.trim();
+    if (!widget.searchable || query.isEmpty) return widget.items;
+
+    final result = <AppDropdownItem<T>>[];
+    AppDropdownItem<T>? pendingHeader;
+    for (final item in widget.items) {
+      final isHeader = !item.enabled && item.value == null;
+      if (isHeader) {
+        pendingHeader = item;
+      } else if (_matches(item, query)) {
+        if (pendingHeader != null) {
+          result.add(pendingHeader);
+          pendingHeader = null;
+        }
+        result.add(item);
+      }
+    }
+    return result;
+  }
+
+  void _submitFirstMatch() {
+    if (widget.multiple) return;
+    final first =
+        _visibleItems.where((i) => i.enabled && i.value != null).firstOrNull;
+    if (first != null) widget.onSelect(first);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final items = _visibleItems;
+    final list = items.isEmpty
+        ? const _NoResults()
+        : ListView.builder(
+            padding: const EdgeInsets.symmetric(
+              vertical: AppSpacing.xs + AppSpacing.xs,
+            ),
+            shrinkWrap: true,
+            itemCount: items.length,
+            itemExtent: 36,
+            itemBuilder: (context, index) {
+              final item = items[index];
+
+              if (!item.enabled && item.value == null) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    item.label.toUpperCase(),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.grey,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                );
+              }
+
+              final isSelected = widget.multiple
+                  ? (item.value != null &&
+                      widget.selectedValues.contains(item.value))
+                  : item.value == widget.selected;
+
+              return ListTile(
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                contentPadding: const EdgeInsets.symmetric(
+                  vertical: 0,
+                  horizontal: AppSpacing.sm,
+                ),
+                selected: isSelected,
+                leading: widget.multiple
+                    ? _MultiSelectLeading(
+                        checked: isSelected,
+                        icon: item.leading,
+                      )
+                    : item.leading,
+                title: Text(item.label, style: item.customTextStyle),
+                trailing: !widget.multiple && isSelected
+                    ? const Icon(Icons.check, size: 16)
+                    : null,
+                onTap: item.enabled ? () => widget.onSelect(item) : null,
+              );
+            },
+          );
+
     return FocusScope(
       node: _focusScopeNode,
-      child: ListView.builder(
-        padding:
-            const EdgeInsets.symmetric(vertical: AppSpacing.xs + AppSpacing.xs),
-        shrinkWrap: true,
-        itemCount: widget.items.length,
-        itemBuilder: (context, index) {
-          final item = widget.items[index];
-
-          if (!item.enabled && item.value == null) {
-            return Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 8,
-              ),
-              child: Text(
-                item.label.toUpperCase(),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.grey,
-                  letterSpacing: 1.2,
+      child: widget.searchable
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _SearchField(
+                  controller: _searchController,
+                  focusNode: _searchFocusNode,
+                  hint: widget.searchHint,
+                  onChanged: (q) => setState(() => _query = q),
+                  onSubmitted: _submitFirstMatch,
                 ),
-              ),
-            );
-          }
-
-          final isSelected = widget.multiple
-              ? (item.value != null &&
-                  widget.selectedValues.contains(item.value))
-              : item.value == widget.selected;
-
-          return ListTile(
-            dense: true,
-            visualDensity: VisualDensity.compact,
-            contentPadding: const EdgeInsets.symmetric(
-              vertical: 0,
-              horizontal: AppSpacing.sm,
-            ),
-            selected: isSelected,
-            leading: widget.multiple
-                ? _MultiSelectLeading(checked: isSelected, icon: item.leading)
-                : item.leading,
-            title: Text(item.label, style: item.customTextStyle),
-            trailing: !widget.multiple && isSelected
-                ? const Icon(Icons.check, size: 16)
-                : null,
-            onTap: item.enabled ? () => widget.onSelect(item) : null,
-          );
-        },
-      ),
+                const Divider(height: 1),
+                Flexible(child: list),
+              ],
+            )
+          : list,
     );
   }
 }
@@ -493,6 +660,106 @@ class _MultiSelectLeading extends StatelessWidget {
           icon!,
         ],
       ],
+    );
+  }
+}
+
+class _MenuLoading extends StatelessWidget {
+  const _MenuLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      height: 72,
+      child: Center(
+        child: SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuError extends StatelessWidget {
+  const _MenuError({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text("Couldn't load options"),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+}
+
+class _SearchField extends StatelessWidget {
+  const _SearchField({
+    required this.controller,
+    required this.focusNode,
+    required this.hint,
+    required this.onChanged,
+    required this.onSubmitted,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String hint;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
+      ),
+      child: TextField(
+        controller: controller,
+        focusNode: focusNode,
+        onChanged: onChanged,
+        onSubmitted: (_) => onSubmitted(),
+        textInputAction: TextInputAction.search,
+        style: Theme.of(context).textTheme.bodyMedium,
+        decoration: InputDecoration(
+          hintText: hint,
+          isDense: true,
+          filled: false,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          prefixIcon: const Icon(Icons.search, size: 18),
+          prefixIconConstraints:
+              const BoxConstraints(minWidth: 32, minHeight: 32),
+        ),
+      ),
+    );
+  }
+}
+
+class _NoResults extends StatelessWidget {
+  const _NoResults();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 72,
+      child: Center(
+        child: Text(
+          'No results', // localize
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
     );
   }
 }

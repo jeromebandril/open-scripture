@@ -8,7 +8,6 @@ import '../../../../../app/widgets/font_picker.dart';
 import '../../../../../core/settings/settings_cubit.dart';
 import '../../../../../shared/design_system/design_system.dart';
 import '../../../../../shared/domain/entities/display_options.dart';
-import '../../../../../shared/fonts/app_font.dart';
 import '../../../../../shared/presentation/models/display_option_flutter.dart';
 import '../../../../../shared/presentation/widgets/action_button_with_feedback.dart';
 import '../../../../../shared/presentation/widgets/ui/inputs/app_input_bool.dart';
@@ -119,29 +118,33 @@ class _BibleViewGeneralSettingsTabState
                         SettingOption(
                           label: 'Verse font family',
                           description: 'Set font for the verse text',
-                          child: FontPicker(
-                            selected: kAppFonts.firstWhere((f) =>
-                                f.family ==
-                                context.select(
-                                  (SettingsCubit<BibleViewSettings> c) =>
-                                      c.state.verseFontFamily,
-                                )),
-                            onChanged: (appFont) => cubit.update((p) =>
-                                p.copyWith(verseFontFamily: appFont.family)),
+                          settingWidth: 230,
+                          child: FontPickerV2(
+                            selectedFontFamily: context.select(
+                              (SettingsCubit<BibleViewSettings> c) =>
+                                  c.state.verseFontFamily,
+                            ),
+                            onChanged: (font) {
+                              if (font == null) return;
+                              cubit.update(
+                                  (p) => p.copyWith(verseFontFamily: font));
+                            },
                           ),
                         ),
                         SettingOption(
                           label: 'Reference font family',
                           description: 'Set font for the reference text',
-                          child: FontPicker(
-                            selected: kAppFonts.firstWhere((f) =>
-                                f.family ==
-                                context.select(
-                                  (SettingsCubit<BibleViewSettings> c) =>
-                                      c.state.refFontFamily,
-                                )),
-                            onChanged: (appFont) => cubit.update((p) =>
-                                p.copyWith(refFontFamily: appFont.family)),
+                          settingWidth: 230,
+                          child: FontPickerV2(
+                            selectedFontFamily: context.select(
+                              (SettingsCubit<BibleViewSettings> c) =>
+                                  c.state.refFontFamily,
+                            ),
+                            onChanged: (font) {
+                              if (font == null) return;
+                              cubit.update(
+                                  (p) => p.copyWith(refFontFamily: font));
+                            },
                           ),
                         ),
                       ],
